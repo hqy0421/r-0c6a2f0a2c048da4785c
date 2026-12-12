@@ -19,10 +19,42 @@ function bestRule(range, rules) {
   return enclosing.length === 1 ? enclosing[0] : null;
 }
 
+function phaseMatches(recording) {
+  const phases = recording.phases ?? [];
+  const bySelector = new Map();
+  for (const phase of phases) {
+    for (const match of phase.matches ?? []) {
+      const rows = bySelector.get(match.selector) ?? [];
+      rows.push({
+        step: phase.step,
+        at: phase.at,
+        count: match.count,
+        nodes: match.nodes ?? [],
+        unsupported: match.unsupported ?? false,
+      });
+      bySelector.set(match.selector, rows);
+    }
+  }
+  return bySelector;
+}
+
+function activePhases(rows) {
+  return rows.filter(row => row.count > 0).map(row => row.step);
+}
+
+function phaseEvidence(row) {
+  if (row.unsupported || row.matches === null) return 'without-dom';
+  if (row.used && (row.peakMatches ?? 0) > 0) return 'used-and-matched';
+  if (row.used) return 'used-only';
+  if ((row.peakMatches ?? 0) > 0) return 'matched-only';
+  return 'neither';
+}
+
 export function alignRecording(recording, version) {
   const rules = indexRules(version);
   const byPath = groupBy(rules, rule => rule.url);
   const bySelector = new Map(recording.matches.map(match => [match.selector, match]));
+  const phaseBySelector = phaseMatches(recording);
   const used = new Map();
   const unbound = [];
   for (const range of recording.usage) {
@@ -39,6 +71,8 @@ export function alignRecording(recording, version) {
   const present = new Set(recording.sheets.map(sheet => sheet.path));
   const observations = rules.map(rule => {
     const match = bySelector.get(rule.selector);
+    const phaseRows = phaseBySelector.get(rule.selector) ?? [];
+    const peak = phaseRows.reduce((highest, row) => Math.max(highest, row.count), 0);
     const frames = used.get(rule.id);
     return {
       id: rule.id,
@@ -56,17 +90,30 @@ export function alignRecording(recording, version) {
       matches: match?.count ?? null,
       nodes: match?.nodes ?? [],
       unsupported: match?.unsupported ?? false,
+      peakMatches: phaseRows.length ? peak : (match?.count ?? 0),
+      matchedPhases: activePhases(phaseRows),
+      phaseMatches: phaseRows,
     };
   });
+  const evidence = recordingEvidence(version, observations.map(row => ({
+    ...row,
+    evidenceGroup: phaseEvidence(row),
+  })));
   return {
     observations,
     unbound,
-    evidence: recordingEvidence(version, observations),
+    evidence,
+    phases: (recording.phases ?? []).map(phase => ({
+      step: phase.step,
+      at: phase.at,
+      matchedSelectors: (phase.matches ?? []).filter(match => match.count > 0).length,
+      witnessCount: (phase.witnesses ?? []).length,
+    })),
     summary: {
       ownedRules: observations.length,
       loadedRules: observations.filter(rule => rule.loaded).length,
       usedRules: observations.filter(rule => rule.used).length,
-      measuredMatches: observations.filter(rule => (rule.matches ?? 0) > 0).length,
+      measuredMatches: observations.filter(rule => (rule.peakMatches ?? 0) > 0).length,
       unboundRanges: unbound.length,
     },
   };

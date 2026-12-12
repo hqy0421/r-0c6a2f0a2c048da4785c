@@ -81,6 +81,57 @@
       ]
     },
     {
+      "id": "entry-toggle-twice",
+      "title": "Entry desk · notes on, off and on again",
+      "note": "Open the group notes twice while ending back on the admission view.",
+      "stage": "entry",
+      "viewport": {
+        "width": 1040,
+        "height": 760
+      },
+      "steps": [
+        {
+          "id": "show-notes",
+          "action": "click",
+          "target": "toggle-details"
+        },
+        {
+          "id": "read-first-notes",
+          "action": "settle",
+          "ms": 90
+        },
+        {
+          "id": "hide-notes",
+          "action": "click",
+          "target": "toggle-details"
+        },
+        {
+          "id": "between-notes",
+          "action": "settle",
+          "ms": 60
+        },
+        {
+          "id": "show-notes-again",
+          "action": "click",
+          "target": "toggle-details"
+        },
+        {
+          "id": "read-second-notes",
+          "action": "settle",
+          "ms": 90
+        },
+        {
+          "id": "close-notes",
+          "action": "click",
+          "target": "toggle-details"
+        },
+        {
+          "id": "clear-pointer",
+          "action": "leave"
+        }
+      ]
+    },
+    {
       "id": "gallery-guide",
       "title": "Gallery · mounted legend",
       "note": "Load the mounted document and highlight the first panel.",

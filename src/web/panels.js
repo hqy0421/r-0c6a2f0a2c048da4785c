@@ -73,6 +73,58 @@ function timelineTable(timeline) {
   ]));
 }
 
+function stageNodeLink(run, mark, step) {
+  const params = new URLSearchParams({ mark });
+  if (step) params.set('step', step);
+  const href = '/stage/' + run.version + '/' + run.scenario + '?' + params.toString();
+  return link(mark, href, { target: '_blank', title: 'Open this note node on the stage' });
+}
+
+function phaseTimeline(run) {
+  const phases = run.atlas.phases ?? [];
+  if (!phases.length) return null;
+  return detail('Sampled phases (' + phases.length + ')', true,
+    table(['Phase', 'Page time', 'Matched selectors', 'Witness nodes'], phases.map(phase => [
+      phase.step,
+      phase.at + ' ms',
+      String(phase.matchedSelectors),
+      String(phase.witnessCount),
+    ])));
+}
+
+function phaseRowCells(run, row) {
+  const phases = run.atlas.phases ?? [];
+  if (!phases.length) {
+    return [String(row.matches ?? '—'), row.nodes.length ? row.nodes.join(', ') : '—'];
+  }
+  const active = new Set(row.matchedPhases);
+  const pills = phases.map(phase => node('span', {
+    text: phase.step,
+    className: 'phase-pill ' + (active.has(phase.step) ? 'phase-on' : 'phase-off'),
+    attrs: { title: phase.step + ': ' + (active.has(phase.step) ? 'selector matched' : 'no match') },
+  }));
+  const peakRow = (row.phaseMatches ?? []).find(item => item.count > 0);
+  const nodeCell = peakRow
+    ? group(peakRow.nodes.map(mark => stageNodeLink(run, mark, peakRow.step)), 'node-links')
+    : label('—');
+  return [group(pills, 'phase-pills'), nodeCell];
+}
+
+function rulePhaseTable(run) {
+  const used = run.atlas.observations.filter(row => row.used || (row.peakMatches ?? 0) > 0);
+  return table(
+    ['Rule', 'Location', 'Terminal matches', 'Peak matches', 'Matched phases', 'Note nodes at first match'],
+    used.map(row => [
+      row.label,
+      row.file + ':' + row.line,
+      String(row.matches ?? '—'),
+      String(row.peakMatches ?? 0),
+      row.matchedPhases.length ? row.matchedPhases.join(', ') : label('never'),
+      phaseRowCells(run, row)[1],
+    ]),
+  );
+}
+
 export function captureDetail(run) {
   const { facts, engine, timeline, requests, styleTransferBytes } = run.recording;
   const used = run.atlas.observations.filter(row => row.used);
@@ -81,16 +133,16 @@ export function captureDetail(run) {
       ['Chromium', engine.product],
       ['Document elements', facts.elements],
       ['Used rules', run.atlas.summary.usedRules],
+      ['Peak-matched rules', run.atlas.summary.measuredMatches],
+      ['Sampled phases', String((run.atlas.phases ?? []).length)],
       ['Stylesheet transfer', bytes(styleTransferBytes)],
       ['Compressed body bytes', run.recording.stylesheetTransport ? bytes(run.recording.stylesheetTransport.bodyBytes) : '—'],
       ['Unmapped ranges', run.atlas.summary.unboundRanges],
     ]),
     detail('Scenario timeline', false, timelineTable(timeline)),
+    phaseTimeline(run),
     detail('Stylesheet requests', true, requestTable(requests.filter(entry => entry.type === 'Stylesheet'))),
-    detail('Used rules and terminal DOM matches', false,
-      table(['Rule', 'Location', 'Browser frames', 'Matches'], used.map(row => [
-        row.label, row.file + ':' + row.line, String(row.frames.length), String(row.matches ?? '—'),
-      ]))),
+    detail('Used rules and phase DOM matches', true, rulePhaseTable(run)),
     evidenceDetail(run.atlas.evidence),
     group([
       link('Open recording JSON', '/api/runs/' + run.id, { target: '_blank' }),
@@ -266,15 +318,28 @@ function showDifference(rows) {
   ]));
 }
 
+function showPhaseDifferences(phaseChanges) {
+  if (!phaseChanges.length) return empty('No phase-only style differences.');
+  const rows = phaseChanges.flatMap(phase => phase.changes.map(change => ({
+    phase: phase.step,
+    ...change,
+  })));
+  return table(['Phase', 'Witness', 'Property', 'Source', 'Combined'], rows.map(change => [
+    change.phase, change.mark, change.field, String(change.original), String(change.combined),
+  ]));
+}
+
 export function proofDetail(proof) {
   const rows = proof.rows.map(row => detail(row.scenario + (row.pass ? ' · Equivalent' : ' · Different'), true, group([
     statistics([
       ['Witness differences', row.changes.length],
+      ['Phase-only differences', (row.phaseChanges ?? []).reduce((total, phase) => total + phase.changes.length, 0)],
       ['Missing files', row.requests.missing.length],
       ['Source CSS transfer', bytes(row.original.styleTransferBytes)],
       ['Combined CSS transfer', bytes(row.combined.styleTransferBytes)],
     ]),
     showDifference(row.changes),
+    detail('Phase-by-phase witness comparison', true, showPhaseDifferences(row.phaseChanges ?? [])),
     ...row.requests.missing.map(path => node('p', { text: 'Missing ' + path, className: 'warn' })),
     detail('Combined stylesheet requests', false, requestTable(row.requests.actual)),
   ])));

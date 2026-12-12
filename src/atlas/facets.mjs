@@ -1,8 +1,10 @@
 function evidenceGroup(row) {
+  if (row.evidenceGroup) return row.evidenceGroup;
+  const peak = row.peakMatches ?? row.matches ?? 0;
   if (row.matches === null || row.unsupported) return 'without-dom';
-  if (row.used && row.matches > 0) return 'used-and-matched';
+  if (row.used && peak > 0) return 'used-and-matched';
   if (row.used) return 'used-only';
-  if (row.matches > 0) return 'matched-only';
+  if (peak > 0) return 'matched-only';
   return 'neither';
 }
 
@@ -45,12 +47,13 @@ export function recordingEvidence(version, observations) {
   for (const row of observations) {
     const source = sources.get(row.file);
     const evidence = evidenceGroup(row);
+    const peak = row.peakMatches ?? row.matches ?? 0;
     source.rules++;
     source.loaded += Number(row.loaded);
     source.observed += Number(row.used);
     groups[evidence]++;
     source.groups[evidence]++;
-    source.matchedElements += row.matches ?? 0;
+    source.matchedElements += peak;
     if (evidence === 'used-only' || evidence === 'matched-only') {
       differences.push({
         evidence,
@@ -60,7 +63,9 @@ export function recordingEvidence(version, observations) {
         line: row.line,
         column: row.column,
         loaded: row.loaded,
-        matches: row.matches,
+        matches: peak,
+        terminalMatches: row.matches,
+        matchedPhases: row.matchedPhases ?? [],
       });
     }
   }

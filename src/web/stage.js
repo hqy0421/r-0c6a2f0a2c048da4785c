@@ -27,3 +27,19 @@ for (const control of document.querySelectorAll('[data-control]')) {
   const invoke = controls.get(control.dataset.control);
   if (invoke) control.addEventListener('click', () => invoke(control));
 }
+
+function revealMarkedNode(mark) {
+  const element = document.querySelector('[data-mark="' + CSS.escape(mark) + '"]');
+  if (!element) return;
+  const hiddenPanel = element.closest('[hidden]');
+  if (hiddenPanel) {
+    const control = document.querySelector('[aria-controls="' + CSS.escape(hiddenPanel.id) + '"]');
+    if (control) control.click();
+  }
+  element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  element.classList.add('atlas-flash');
+  window.setTimeout(() => element.classList.remove('atlas-flash'), 2400);
+}
+
+const linkedMark = new URLSearchParams(window.location.search).get('mark');
+if (linkedMark) revealMarkedNode(linkedMark);

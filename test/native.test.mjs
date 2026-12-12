@@ -12,7 +12,7 @@ import { alignRecording, selectorInventory } from '../src/atlas/observations.mjs
 import { makeMatrix, narrowMatrix } from '../src/atlas/matrix.mjs';
 import { compareRevisions } from '../src/atlas/revision.mjs';
 import { assemblePlan } from '../src/packaging/plan.mjs';
-import { compareWitnesses, releaseDecision } from '../src/packaging/proof.mjs';
+import { comparePhaseWitnesses, compareWitnesses, releaseDecision } from '../src/packaging/proof.mjs';
 import { downloadPlan } from '../src/packaging/delivery.mjs';
 import { makeSerialQueue, openArchive } from '../src/service/archive.mjs';
 
@@ -135,4 +135,90 @@ test('archive keeps independent records and serial queue survives rejected jobs'
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+function phaseRecording(version, selector, phaseCounts) {
+  const sheet = version.sheet('exhibits.css');
+  const rule = sheet.tree.rules.find(item => item.selector === selector);
+  const phases = phaseCounts.map(([step, count]) => ({
+    step,
+    at: 10,
+    matches: [{ selector, count, nodes: count ? ['late-note'] : [] }],
+    witnesses: [{ mark: 'late-note', styles: { color: count ? 'rgb(130, 67, 34)' : 'rgb(41, 67, 77)' }, box: { width: 100 }, text: 'note' }],
+  }));
+  return {
+    usage: [{ path: sheet.url, start: rule.start, end: rule.end, used: true, frame: 'test-frame' }],
+    sheets: [{ path: sheet.url }],
+    matches: phases[phases.length - 1].matches,
+    witnesses: phases[phases.length - 1].witnesses,
+    phases,
+  };
+}
+
+test('phase alignment keeps first activation, exit and repeated toggles despite a zero terminal match', async () => {
+  const { version } = await sample();
+  const selector = '.entry-details:not([hidden]) .late-note';
+  const recording = phaseRecording(version, selector, [
+    ['open', 0], ['show-notes', 1], ['read-notes', 1], ['hide-notes', 0],
+    ['show-again', 1], ['read-again', 1], ['close-notes', 0],
+  ]);
+  const atlas = alignRecording(recording, version);
+  const row = atlas.observations.find(item => item.selector === selector);
+  assert.equal(row.used, true);
+  assert.equal(row.matches, 0, 'terminal match stays zero after the panel closes');
+  assert.equal(row.peakMatches, 1, 'peak match retains the evidence from an open phase');
+  assert.deepEqual(row.matchedPhases, ['show-notes', 'read-notes', 'show-again', 'read-again']);
+  assert.deepEqual(row.phaseMatches.map(phase => phase.step),
+    ['open', 'show-notes', 'read-notes', 'hide-notes', 'show-again', 'read-again', 'close-notes']);
+  const firstEvidence = row.phaseMatches.find(phase => phase.count > 0);
+  assert.deepEqual(firstEvidence.nodes, ['late-note']);
+  assert.equal(atlas.summary.measuredMatches >= 1, true);
+  assert.equal(atlas.evidence.groups['used-and-matched'] >= 1, true);
+  const difference = atlas.evidence.differences.find(item => item.rule === row.id);
+  assert.equal(difference, undefined, 'a rule matched during a phase is not reported as used-only');
+  assert.equal(atlas.phases.length, 7);
+  assert.equal(atlas.phases.find(phase => phase.step === 'show-notes').matchedSelectors, 1);
+  assert.equal(atlas.phases.find(phase => phase.step === 'close-notes').matchedSelectors, 0);
+});
+
+test('a rule active in every phase stays active across the whole recording', async () => {
+  const { version } = await sample();
+  const selector = '.entry-details';
+  const recording = phaseRecording(version, selector, [
+    ['open', 1], ['show-notes', 1], ['close-notes', 1],
+  ]);
+  const atlas = alignRecording(recording, version);
+  const row = atlas.observations.find(item => item.selector === selector);
+  assert.equal(row.peakMatches, 1);
+  assert.equal(row.matches, 1);
+  assert.deepEqual(row.matchedPhases, ['open', 'show-notes', 'close-notes']);
+});
+
+test('phase witness comparison catches a style difference visible only while the panel is open', () => {
+  const original = [
+    { step: 'open', at: 0, witnesses: [{ mark: 'late-note', styles: { color: 'grey' }, box: { width: 100 }, text: 'note' }] },
+    { step: 'show-notes', at: 20, witnesses: [{ mark: 'late-note', styles: { color: 'brown' }, box: { width: 100 }, text: 'note' }] },
+    { step: 'close-notes', at: 40, witnesses: [{ mark: 'late-note', styles: { color: 'grey' }, box: { width: 100 }, text: 'note' }] },
+  ];
+  const combined = original.map(phase => phase.step === 'show-notes'
+    ? { ...phase, witnesses: [{ mark: 'late-note', styles: { color: 'crimson' }, box: { width: 100 }, text: 'note' }] }
+    : phase);
+  const terminal = compareWitnesses(
+    original[original.length - 1].witnesses,
+    combined[combined.length - 1].witnesses,
+  );
+  assert.deepEqual(terminal, [], 'terminal frames are pixel-identical after the panel closes');
+  const phaseChanges = comparePhaseWitnesses(original, combined);
+  assert.deepEqual(phaseChanges.map(row => row.step), ['show-notes']);
+  assert.equal(phaseChanges[0].changes[0].field, 'color');
+  assert.equal(phaseChanges[0].changes[0].combined, 'crimson');
+});
+
+test('recordings without phase data fall back to terminal matches', async () => {
+  const { version, rule, run } = await sample();
+  const row = run.atlas.observations.find(value => value.id === rule.id);
+  assert.equal(row.peakMatches, 1);
+  assert.deepEqual(row.matchedPhases, []);
+  assert.deepEqual(run.atlas.phases, []);
+  assert.equal(run.atlas.evidence.groups['used-and-matched'], 1);
 });

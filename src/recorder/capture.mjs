@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { browserCondition } from '../catalog/workspace.mjs';
 import { withBrowser } from './chromium.mjs';
-import { applyMedia, applyViewport, inspectWitnesses, matchSelectors, pageFacts, playSteps } from './inspect.mjs';
+import { applyMedia, applyViewport, pageFacts, playStepsWithPhases } from './inspect.mjs';
 import { styleRequests, trackRequests, transportSummary } from './network.mjs';
 
 function approvedUrl(origin, target) {
@@ -90,10 +90,9 @@ async function observeTarget(target, settings, address, engine, headers, traffic
   await prepareTarget(target, settings.scenario);
   await target.send('CSS.startRuleUsageTracking');
   await navigate(target, address);
-  const timeline = await playSteps(target.send, settings.scenario);
-  const [matches, witnesses, facts, tracking] = await Promise.all([
-    matchSelectors(target.send, settings.selectors),
-    inspectWitnesses(target.send),
+  const { timeline, phases } = await playStepsWithPhases(target.send, settings.scenario, settings.selectors);
+  const terminal = phases[phases.length - 1];
+  const [facts, tracking] = await Promise.all([
     pageFacts(target.send),
     target.send('CSS.stopRuleUsageTracking'),
   ]);
@@ -104,9 +103,10 @@ async function observeTarget(target, settings, address, engine, headers, traffic
     condition: browserCondition(settings.scenario),
     measurementMs: Math.round(performance.now() - start),
     timeline,
+    phases,
     facts,
-    matches,
-    witnesses,
+    matches: terminal.matches,
+    witnesses: terminal.witnesses,
     requests,
     stylesheetTransport,
     styleTransferBytes: stylesheetTransport.transferBytes,

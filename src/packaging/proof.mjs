@@ -39,6 +39,20 @@ export function compareWitnesses(original, combined) {
   return changes;
 }
 
+export function comparePhaseWitnesses(originalPhases, combinedPhases) {
+  const combinedByStep = new Map(combinedPhases.map(phase => [phase.step, phase]));
+  const rows = [];
+  for (const phase of originalPhases) {
+    const counterpart = combinedByStep.get(phase.step);
+    if (!counterpart) continue;
+    const changes = compareWitnesses(phase.witnesses ?? [], counterpart.witnesses ?? []);
+    if (changes.length) {
+      rows.push({ step: phase.step, at: phase.at, changes });
+    }
+  }
+  return rows;
+}
+
 export function compareRequests(plan, delivery, requests) {
   const missing = [];
   const errors = [];
@@ -61,6 +75,7 @@ function viewRecording(result) {
     facts: result.facts,
     engine: result.engine,
     timeline: result.timeline,
+    phases: result.phases ?? [],
     witnesses: result.witnesses,
     requests: styleRequests(result.requests),
     styleTransferBytes: result.styleTransferBytes,
@@ -87,12 +102,15 @@ export async function verifyPlan({ catalog, plan, origin, selected }) {
         target: documentPath(version.id, name, plan.id),
       });
       const changes = compareWitnesses(original.witnesses, combined.witnesses);
+      const phaseChanges = comparePhaseWitnesses(original.phases ?? [], combined.phases ?? []);
       const requests = compareRequests(plan, delivery, combined.requests);
-      const pass = changes.length === 0 && requests.missing.length === 0 && requests.errors.length === 0;
+      const pass = changes.length === 0 && phaseChanges.length === 0
+        && requests.missing.length === 0 && requests.errors.length === 0;
       rows.push({
         scenario: name,
         pass,
         changes,
+        phaseChanges,
         requests,
         original: viewRecording(original),
         combined: viewRecording(combined),

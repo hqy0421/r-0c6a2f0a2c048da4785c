@@ -49,6 +49,29 @@ function timeline(record) {
   ]));
 }
 
+function phaseTimeline(record) {
+  const phases = record.atlas.phases ?? [];
+  return table('Sampled phases', ['Phase', 'Elapsed on page', 'Matched selectors', 'Witness nodes'], phases.map(phase => [
+    phase.step, phase.at + ' ms', phase.matchedSelectors, phase.witnessCount,
+  ]));
+}
+
+function phaseRules(record) {
+  const rows = record.atlas.observations.filter(row => row.used || (row.peakMatches ?? 0) > 0);
+  return table('Rule evidence across phases', [
+    'Source file', 'Line', 'Selector', 'CDP use', 'Terminal matches', 'Peak matches', 'Matched phases', 'Matched note nodes',
+  ], rows.map(row => [
+    row.file,
+    row.line,
+    row.label,
+    row.used ? 'Observed' : 'No use observed',
+    row.matches ?? '—',
+    row.peakMatches ?? 0,
+    (row.matchedPhases ?? []).join(', ') || 'never',
+    [...new Set((row.phaseMatches ?? []).flatMap(phase => phase.nodes))].join(', ') || '—',
+  ]));
+}
+
 function sheets(record) {
   const styles = record.recording.requests.filter(request => request.type === 'Stylesheet');
   return table('Stylesheet requests', ['Path', 'Status', 'Encoding', 'Body bytes', 'Transferred', 'Start'], styles.map(request => [
@@ -62,9 +85,9 @@ function sheets(record) {
 }
 
 function rules(record) {
-  const observations = record.atlas.observations.filter(row => row.used || row.matches > 0);
+  const observations = record.atlas.observations.filter(row => row.used || (row.peakMatches ?? 0) > 0);
   return table('Observed rules', ['Source file', 'Line', 'Selector', 'CDP use', 'Terminal DOM matches'], observations.map(row => [
-    row.file, row.line, row.label, row.used ? 'Observed' : 'No use observed', row.matches,
+    row.file, row.line, row.label, row.used ? 'Observed' : 'No use observed', row.matches ?? '—',
   ]));
 }
 
@@ -95,8 +118,10 @@ export function recordingDossier(record) {
     tag('h1', title),
     context(record),
     timeline(record),
+    phaseTimeline(record),
     sheets(record),
     rules(record),
+    phaseRules(record),
     usageGaps(record),
     selectedWitnesses(record),
     '</body></html>',

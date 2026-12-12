@@ -71,20 +71,6 @@ async function pointer(send, step) {
   }
 }
 
-export async function playSteps(send, scenario) {
-  const timeline = [{ step: 'open', at: await settle(send) }];
-  for (const step of scenario.steps) {
-    if (step.action === actions.resize) {
-      await applyViewport(send, step.viewport);
-    } else if (step.action !== actions.settle) {
-      await pointer(send, step);
-    }
-    const time = await settle(send, step.action === actions.settle ? step.ms : 0);
-    timeline.push({ step: step.id, action: step.action, at: time });
-  }
-  return timeline;
-}
-
 export function matchSelectors(send, selectors) {
   return evaluate(send, queryList => queryList.map(selector => {
     try {
@@ -98,6 +84,33 @@ export function matchSelectors(send, selectors) {
       return { selector, count: 0, nodes: [], unsupported: true };
     }
   }), selectors);
+}
+
+async function samplePhase(send, selectors, step, at) {
+  const [matches, witnesses] = await Promise.all([
+    matchSelectors(send, selectors),
+    inspectWitnesses(send),
+  ]);
+  return { step, at, matches, witnesses };
+}
+
+export async function playStepsWithPhases(send, scenario, selectors) {
+  const timeline = [];
+  const phases = [];
+  let at = await settle(send);
+  timeline.push({ step: 'open', at });
+  phases.push(await samplePhase(send, selectors, 'open', at));
+  for (const step of scenario.steps) {
+    if (step.action === actions.resize) {
+      await applyViewport(send, step.viewport);
+    } else if (step.action !== actions.settle) {
+      await pointer(send, step);
+    }
+    at = await settle(send, step.action === actions.settle ? step.ms : 0);
+    timeline.push({ step: step.id, action: step.action, at });
+    phases.push(await samplePhase(send, selectors, step.id, at));
+  }
+  return { timeline, phases };
 }
 
 export function inspectWitnesses(send) {
